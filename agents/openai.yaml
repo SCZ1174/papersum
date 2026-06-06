@@ -1,0 +1,4 @@
+interface:
+  display_name: "Papersum"
+  short_description: "Summarize local paper DOCX/PDF files with an image brief"
+  default_prompt: "Use $papersum to summarize the paper .docx or .pdf files in this directory and produce one summary image plus one summary .docx."
