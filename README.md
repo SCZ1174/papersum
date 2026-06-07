@@ -1,6 +1,6 @@
 # Papersum
 
-[中文文档 README](README.zh-CN.md)
+[中文文档 / Chinese README](README.zh-CN.md)
 
 Papersum is a Codex skill for turning local research papers into a compact, reusable summary package. It reads `.docx` papers from a project directory first, falls back to `.pdf` papers when no DOCX source is available, extracts the source text, drafts a structured Simplified Chinese synthesis, generates one paper-summary image by default unless explicitly skipped, and builds a polished Chinese Word report.
 
