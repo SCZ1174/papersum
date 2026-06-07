@@ -6,30 +6,30 @@ Use this reference when drafting the temporary `summary.md` and the GPT image pr
 
 Write the final Word-report body in Simplified Chinese by default, using formal Chinese academic style. English source papers must be translated and synthesized into Chinese rather than copied as English prose.
 Draft Markdown that converts cleanly into a polished Chinese report: use clear `##` section headings, concise Chinese paragraphs, and Markdown tables for comparisons. Avoid overly long bullet lists unless the source itself is list-heavy.
-For the first section, "Title and source files" / "题名与来源文件", use a compact Markdown table rather than loose paragraphs.
+For the first section, use a compact title/source-file information table rather than loose paragraphs.
 Use `## 1. ...` style headings for section titles. The DOCX builder can also recover short plain numbered headings, but explicit Markdown headings give the most predictable layout.
 Keep original article titles, journal names, DOI strings, gene/protein/drug names, measurement units, model names, and standard abbreviations in English only when that is the conventional or precise form. All headings, explanations, interpretations, limitations, and conclusions should be Chinese.
 
-Recommended sections:
+Recommended sections, to be rendered as Simplified Chinese headings in `summary.md`:
 
-1. 题名与来源文件（表格）
-2. 研究背景与问题
-3. 研究目的或假设
-4. 研究设计、数据、模型或实验路线
-5. 关键方法与技术路线
-6. 主要结果
-7. 机制解释、结果解读或概念模型
-8. 创新点与贡献
-9. 局限性与偏倚风险
-10. 实践、临床或科学意义
-11. 综合结论
+1. Title and source files, formatted as a table
+2. Research background and problem statement
+3. Research objective or hypothesis
+4. Study design, data, model, or experimental route
+5. Key methods and technical route
+6. Main results
+7. Mechanistic interpretation, result explanation, or conceptual model
+8. Novelty and contribution
+9. Limitations and risk of bias
+10. Practical, clinical, or scientific significance
+11. Integrated conclusion
 
-For multiple papers, add:
+For multiple papers, add sections covering:
 
-- 跨论文比较
-- 一致性发现
-- 不一致或冲突发现
-- 证据缺口与未来研究方向
+- Cross-paper comparison
+- Consistent findings
+- Conflicting or inconsistent findings
+- Evidence gaps and future research directions
 
 ## Extraction Priorities
 
@@ -43,7 +43,7 @@ Preserve these details whenever available:
 - figures/tables described in the text
 - limitations stated by authors and limitations inferred from study design
 
-If the source text lacks a field, write "未报告" in Chinese reports rather than inventing details.
+If the source text lacks a field, write a clear Simplified Chinese "not reported" placeholder rather than inventing details.
 
 ## GPT Image Prompt Pattern
 
@@ -89,3 +89,4 @@ The final Word report should read like a polished Chinese academic summary:
 - Generate only one summary image by default.
 - Keep prompts concise and fact-dense to reduce image regeneration.
 - Reuse a satisfactory generated image rather than regenerating for minor stylistic preferences.
+
