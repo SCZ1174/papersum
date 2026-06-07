@@ -4,31 +4,32 @@ Use this reference when drafting the temporary `summary.md` and the GPT image pr
 
 ## Written Summary Structure
 
-Write in the user's language. For Chinese requests, use formal Chinese academic style.
-For Chinese `.docx` reports, draft Markdown that converts cleanly into a polished report: use clear `##` section headings, concise paragraphs, and Markdown tables for comparisons. Avoid overly long bullet lists unless the source itself is list-heavy.
+Write the final Word-report body in Simplified Chinese by default, using formal Chinese academic style. English source papers must be translated and synthesized into Chinese rather than copied as English prose.
+Draft Markdown that converts cleanly into a polished Chinese report: use clear `##` section headings, concise Chinese paragraphs, and Markdown tables for comparisons. Avoid overly long bullet lists unless the source itself is list-heavy.
 For the first section, "Title and source files" / "题名与来源文件", use a compact Markdown table rather than loose paragraphs.
 Use `## 1. ...` style headings for section titles. The DOCX builder can also recover short plain numbered headings, but explicit Markdown headings give the most predictable layout.
+Keep original article titles, journal names, DOI strings, gene/protein/drug names, measurement units, model names, and standard abbreviations in English only when that is the conventional or precise form. All headings, explanations, interpretations, limitations, and conclusions should be Chinese.
 
 Recommended sections:
 
-1. Title and source files (as a table)
-2. Research background and problem
-3. Research objective or hypothesis
-4. Study design, data, model, or experimental route
-5. Key methods and technical route
-6. Main results
-7. Mechanism, interpretation, or conceptual model
-8. Innovation and contribution
-9. Limitations and risk of bias
-10. Practical, clinical, or scientific implications
-11. Integrated conclusion
+1. 题名与来源文件（表格）
+2. 研究背景与问题
+3. 研究目的或假设
+4. 研究设计、数据、模型或实验路线
+5. 关键方法与技术路线
+6. 主要结果
+7. 机制解释、结果解读或概念模型
+8. 创新点与贡献
+9. 局限性与偏倚风险
+10. 实践、临床或科学意义
+11. 综合结论
 
 For multiple papers, add:
 
-- Cross-paper comparison
-- Consensus findings
-- Conflicting findings
-- Evidence gaps and future work
+- 跨论文比较
+- 一致性发现
+- 不一致或冲突发现
+- 证据缺口与未来研究方向
 
 ## Extraction Priorities
 
@@ -42,7 +43,7 @@ Preserve these details whenever available:
 - figures/tables described in the text
 - limitations stated by authors and limitations inferred from study design
 
-If the source text lacks a field, write "not reported" or the equivalent in the user's language rather than inventing details.
+If the source text lacks a field, write "未报告" in Chinese reports rather than inventing details.
 
 ## GPT Image Prompt Pattern
 
@@ -51,7 +52,7 @@ If the source text lacks a field, write "not reported" or the equivalent in the 
 Use case: scientific-educational
 Asset type: one-page research summary infographic / graphical abstract
 Primary request: create a detailed visual summary of the paper or paper set
-Language: match the user's language; use short labels only
+Language: Simplified Chinese by default; use short labels only
 Layout: portrait or landscape poster with 4 to 6 structured panels
 Panels:
 - Background / research question

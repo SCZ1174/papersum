@@ -16,10 +16,12 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
+import uuid
 import zipfile
 import zlib
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 
@@ -63,6 +65,33 @@ GENERATED_MARKERS = [
 ]
 IGNORED_DIRS = {".git", ".hg", ".svn", "node_modules", "__pycache__"}
 XML_INVALID_RE = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F]")
+
+SECTION_ALIASES = {
+    "highlights": ("highlights",),
+    "abstract": ("abstract",),
+    "introduction": ("introduction", "background"),
+    "methods": ("materials and methods", "methods", "method"),
+    "results": ("results",),
+    "discussion": ("discussion",),
+    "limitations": ("limitations", "limitation"),
+    "conclusions": ("conclusions", "conclusion"),
+    "figures": ("figures",),
+    "graphical_abstract": ("graphical abstract",),
+    "tables": ("extracted tables", "tables"),
+}
+
+STOP_SECTION_KEYS = {
+    "highlights",
+    "abstract",
+    "introduction",
+    "methods",
+    "results",
+    "discussion",
+    "conclusions",
+    "figures",
+    "graphical_abstract",
+    "tables",
+}
 
 
 def _local(tag: str) -> str:
@@ -353,26 +382,81 @@ def _iter_source_files(input_dir: Path, recursive: bool) -> Iterable[Path]:
         yield path
 
 
+def _make_work_dir(input_dir: Path) -> Path:
+    try:
+        return Path(tempfile.mkdtemp(prefix="papersum-")).resolve()
+    except Exception:
+        fallback = input_dir / f".papersum-tmp-{uuid.uuid4().hex}"
+        fallback.mkdir(parents=True, exist_ok=False)
+        return fallback.resolve()
+
+
+def _resolve_work_dir(raw_work_dir: Optional[str], input_dir: Path) -> Path:
+    if raw_work_dir and raw_work_dir.lower() != "auto":
+        work_dir = Path(raw_work_dir).resolve()
+        work_dir.mkdir(parents=True, exist_ok=True)
+        return work_dir
+    return _make_work_dir(input_dir)
+
+
+def _resolve_input_files(input_dir: Path, raw_files: Optional[Sequence[str]], include_pdf: bool) -> List[Path]:
+    if not raw_files:
+        return []
+    files: List[Path] = []
+    for raw in raw_files:
+        path = Path(raw)
+        if not path.is_absolute():
+            path = input_dir / path
+        path = path.resolve()
+        if not path.exists() or not path.is_file():
+            raise SystemExit(f"Input file does not exist: {path}")
+        suffix = path.suffix.lower()
+        if suffix == ".docx":
+            if not _is_candidate_docx(path):
+                raise SystemExit(f"Input file is not a valid paper DOCX: {path}")
+        elif suffix == ".pdf":
+            if not include_pdf:
+                raise SystemExit(f"PDF input was provided but --no-pdf is set: {path}")
+            if not _is_candidate_pdf(path):
+                raise SystemExit(f"Input file is not a valid paper PDF: {path}")
+        else:
+            raise SystemExit(f"Unsupported input file type: {path}. Use .docx or .pdf.")
+        files.append(path)
+    return files
+
+
+def _suggest_output_stem(input_dir: Path, files: Sequence[Path]) -> str:
+    if len(files) == 1:
+        return f"{files[0].stem}_paper_summary"
+    return f"{input_dir.name}_paper_summary"
+
+
 def cmd_extract(args: argparse.Namespace) -> int:
     input_dir = Path(args.input_dir).resolve()
-    work_dir = Path(args.work_dir).resolve()
     if not input_dir.exists() or not input_dir.is_dir():
         raise SystemExit(f"Input directory does not exist: {input_dir}")
-    work_dir.mkdir(parents=True, exist_ok=True)
+    work_dir = _resolve_work_dir(args.work_dir, input_dir)
 
-    docx_files = _find_docx(input_dir, args.recursive)
-    pdf_files = _find_pdf(input_dir, args.recursive) if args.include_pdf else []
-    if docx_files:
-        files = docx_files
-        source_selection = "docx_preferred"
-        skipped_pdf_files = pdf_files
-    else:
-        files = pdf_files
-        source_selection = "pdf_fallback"
+    explicit_files = _resolve_input_files(input_dir, args.input_file, args.include_pdf)
+    if explicit_files:
+        files = explicit_files
+        source_selection = "explicit_input"
         skipped_pdf_files = []
+    else:
+        docx_files = _find_docx(input_dir, args.recursive)
+        pdf_files = _find_pdf(input_dir, args.recursive) if args.include_pdf else []
+        if docx_files:
+            files = docx_files
+            source_selection = "docx_preferred"
+            skipped_pdf_files = pdf_files
+        else:
+            files = pdf_files
+            source_selection = "pdf_fallback"
+            skipped_pdf_files = []
     if not files:
         metadata = {
             "input_dir": str(input_dir),
+            "work_dir": str(work_dir),
             "recursive": bool(args.recursive),
             "include_pdf": bool(args.include_pdf),
             "source_selection": "none",
@@ -432,13 +516,16 @@ def cmd_extract(args: argparse.Namespace) -> int:
     extracted = work_dir / "extracted_papers.md"
     metadata = {
         "input_dir": str(input_dir),
+        "work_dir": str(work_dir),
         "recursive": bool(args.recursive),
         "include_pdf": bool(args.include_pdf),
         "source_selection": source_selection,
+        "explicit_input_files": [str(path) for path in explicit_files],
         "skipped_pdf_files": [str(path) for path in skipped_pdf_files],
         "files": metadata_files,
         "total_chars": total_chars,
         "extracted_markdown": str(extracted),
+        "suggested_output_stem": _suggest_output_stem(input_dir, files),
     }
     extracted.write_text("\n".join(md).strip() + "\n", encoding="utf-8")
     (work_dir / "source_metadata.json").write_text(
@@ -447,6 +534,551 @@ def cmd_extract(args: argparse.Namespace) -> int:
     )
     print(json.dumps(metadata, ensure_ascii=False))
     return 0
+
+
+def _clip_text(text: str, max_chars: int = 1200) -> str:
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) <= max_chars:
+        return text
+    clipped = text[:max_chars].rstrip()
+    sentence_end = max(clipped.rfind("."), clipped.rfind("。"), clipped.rfind(";"), clipped.rfind("；"))
+    if sentence_end > max_chars * 0.55:
+        clipped = clipped[: sentence_end + 1]
+    return clipped.rstrip() + "..."
+
+
+def _not_reported(language: str) -> str:
+    return "未报告" if language.lower().startswith("zh") else "not reported"
+
+
+def _section_key(line: str) -> str:
+    clean = line.strip().strip("#").strip()
+    if not clean or len(clean) > 90:
+        return ""
+    clean = re.sub(r"^\d+(?:\.\d+)*[.)]?\s*", "", clean)
+    clean = clean.strip(" :：").lower()
+    for key, aliases in SECTION_ALIASES.items():
+        if clean in aliases:
+            return key
+    return ""
+
+
+def _extract_sections(text: str) -> Dict[str, str]:
+    lines = text.splitlines()
+    starts: List[Tuple[int, str]] = []
+    for idx, line in enumerate(lines):
+        key = _section_key(line)
+        if key in STOP_SECTION_KEYS:
+            starts.append((idx, key))
+    sections: Dict[str, str] = {}
+    for pos, (start, key) in enumerate(starts):
+        end = starts[pos + 1][0] if pos + 1 < len(starts) else len(lines)
+        content = "\n".join(lines[start + 1 : end]).strip()
+        if content and key not in sections:
+            sections[key] = content
+    return sections
+
+
+def _first_match(text: str, patterns: Sequence[str], flags: int = re.I | re.M) -> str:
+    for pattern in patterns:
+        match = re.search(pattern, text, flags)
+        if match:
+            return re.sub(r"\s+", " ", match.group(1)).strip()
+    return ""
+
+
+def _metadata_year(text: str) -> str:
+    top = text[:2500]
+    years = re.findall(r"\b(19\d{2}|20\d{2})\b", top)
+    return years[0] if years else ""
+
+
+def _metadata_title(text: str) -> str:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    skip_prefixes = (
+        "journal pre-proof",
+        "pii:",
+        "doi:",
+        "reference:",
+        "to appear in:",
+        "received date:",
+        "accepted date:",
+        "please cite",
+        "©",
+        "highlights",
+    )
+    for line in lines[:40]:
+        low = line.lower()
+        if any(low.startswith(prefix) for prefix in skip_prefixes):
+            continue
+        if _section_key(line):
+            continue
+        if 20 <= len(line) <= 240 and len(line.split()) >= 4:
+            return line
+    return ""
+
+
+def _metadata_authors(text: str, title: str) -> str:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if title in lines:
+        start = lines.index(title) + 1
+    else:
+        start = 0
+    for line in lines[start : start + 12]:
+        low = line.lower()
+        if any(low.startswith(prefix) for prefix in ("pii:", "doi:", "reference:", "to appear in:", "received date:", "accepted date:")):
+            continue
+        if "," in line and len(line) < 360 and not _section_key(line):
+            return line
+    cite = _first_match(text, [r"Please cite this article as:\s*(.+?)(?:,\s*" + re.escape(title) + r"|\n\n)"], flags=re.I | re.S) if title else ""
+    return cite
+
+
+def _sentences(text: str) -> List[str]:
+    compact = re.sub(r"\s+", " ", text).strip()
+    if not compact:
+        return []
+    parts = re.split(r"(?<=[.!?。！？；;])\s+", compact)
+    return [part.strip() for part in parts if len(part.strip()) >= 25]
+
+
+def _select_evidence(text: str, limit: int = 14) -> List[str]:
+    terms = (
+        "objective",
+        "aim",
+        "method",
+        "model",
+        "validated",
+        "dataset",
+        "patient",
+        "population",
+        "result",
+        "significant",
+        "dose",
+        "regimen",
+        "target",
+        "auc",
+        "mic",
+        "pta",
+        "limitation",
+        "conclusion",
+        "目的",
+        "方法",
+        "模型",
+        "患者",
+        "结果",
+        "剂量",
+        "局限",
+        "结论",
+    )
+    scored: List[Tuple[int, int, str]] = []
+    for idx, sentence in enumerate(_sentences(text)):
+        low = sentence.lower()
+        score = sum(1 for term in terms if term in low)
+        score += min(4, len(re.findall(r"\b\d+(?:\.\d+)?%?|\d+\s*(?:mg|kg|h|mL|L)\b", sentence, re.I)))
+        if score:
+            scored.append((score, -idx, sentence))
+    scored.sort(reverse=True)
+    selected = sorted(scored[:limit], key=lambda item: -item[1])
+    return [_clip_text(sentence, 360) for _, _, sentence in selected]
+
+
+def _key_numbers(text: str, limit: int = 18) -> List[str]:
+    values: List[str] = []
+    value_re = re.compile(r"\b\d+(?:\.\d+)?\s*(?:%|mg/kg/day|mg/kg|mg/h/L|mg/L|h|mL|L|datasets?|studies|protocols?)\b", re.I)
+    for sentence in _sentences(text):
+        if not value_re.search(sentence):
+            continue
+        snippet = _clip_text(sentence, 320)
+        if snippet not in values:
+            values.append(snippet)
+        if len(values) >= limit:
+            break
+    return values
+
+
+def _clean_highlights(text: str) -> str:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    highlights: List[str] = []
+    for line in lines:
+        low = line.lower()
+        if len(line) > 170:
+            break
+        if any(token in low for token in ("department", "author", "corresponding", "orcid", "doi:", "pii:")):
+            break
+        highlights.append(line)
+        if len(highlights) >= 6:
+            break
+    return "\n".join(highlights) if highlights else _clip_text(text, 600)
+
+
+def _limitation_sentences(text: str) -> str:
+    terms = ("limitation", "uncertainty", "not yet", "scarcity", "future research", "need to be answered")
+    selected = [sentence for sentence in _sentences(text) if any(term in sentence.lower() for term in terms)]
+    return " ".join(selected[:5])
+
+
+def _paper_chunks(markdown: str) -> List[Dict[str, str]]:
+    matches = list(re.finditer(r"^## Paper\s+(\d+):\s+(.+?)\s*$", markdown, re.M))
+    if not matches:
+        return [{"index": "1", "relative_path": "", "text": markdown}]
+    chunks: List[Dict[str, str]] = []
+    for pos, match in enumerate(matches):
+        start = match.end()
+        end = matches[pos + 1].start() if pos + 1 < len(matches) else len(markdown)
+        chunks.append(
+            {
+                "index": match.group(1),
+                "relative_path": match.group(2).strip(),
+                "text": markdown[start:end].strip(),
+            }
+        )
+    return chunks
+
+
+def _digest_paper(chunk: Dict[str, str], max_section_chars: int) -> Dict[str, Any]:
+    text = chunk["text"]
+    title = _metadata_title(text)
+    sections = _extract_sections(text)
+    doi = _first_match(text, [r"\bDOI:\s*(\S+)", r"\bdoi:\s*(10\.\d{4,9}/\S+)"])
+    journal = _first_match(text, [r"To appear in:\s*(.+)", r"Journal:\s*(.+)"])
+    keywords = _first_match(text, [r"Keywords?:\s*(.+)"])
+    authors = _metadata_authors(text, title)
+    if "limitations" not in sections and "discussion" in sections:
+        limitation_text = _limitation_sentences(sections["discussion"])
+        if limitation_text:
+            sections["limitations"] = limitation_text
+    compact_sections = {}
+    for key, value in sections.items():
+        if key == "highlights":
+            value = _clean_highlights(value)
+        compact_sections[key] = _clip_text(value, max_section_chars)
+    evidence_source = "\n\n".join(
+        sections.get(key, "") for key in ("abstract", "methods", "results", "discussion", "conclusions")
+    ) or text
+    return {
+        "index": int(chunk.get("index", "1")),
+        "relative_path": chunk.get("relative_path", ""),
+        "title": title,
+        "authors": authors,
+        "journal": journal,
+        "year": _metadata_year(text),
+        "doi": doi,
+        "keywords": keywords,
+        "chars": len(text),
+        "sections": compact_sections,
+        "evidence_sentences": _select_evidence(evidence_source),
+        "key_numbers": _key_numbers(text),
+    }
+
+
+def _digest_markdown(digest: Dict[str, Any], language: str) -> str:
+    zh = language.lower().startswith("zh")
+    lines = ["# 论文事实包" if zh else "# Paper Digest", ""]
+    for paper in digest["papers"]:
+        lines.extend([f"## Paper {paper['index']}: {paper.get('relative_path') or paper.get('title')}", ""])
+        field_names = [
+            ("title", "题名" if zh else "Title"),
+            ("authors", "作者" if zh else "Authors"),
+            ("journal", "期刊" if zh else "Journal"),
+            ("year", "年份" if zh else "Year"),
+            ("doi", "DOI"),
+            ("keywords", "关键词" if zh else "Keywords"),
+        ]
+        lines.extend(["| 字段 | 内容 |" if zh else "| Field | Value |", "|---|---|"])
+        for key, label in field_names:
+            lines.append(f"| {label} | {paper.get(key) or _not_reported(language)} |")
+        lines.append("")
+        lines.append("### 核心证据句" if zh else "### Evidence Sentences")
+        for sentence in paper.get("evidence_sentences", []):
+            lines.append(f"- {sentence}")
+        lines.append("")
+        if paper.get("key_numbers"):
+            lines.append("### 关键数字" if zh else "### Key Numbers")
+            for value in paper["key_numbers"]:
+                lines.append(f"- {value}")
+            lines.append("")
+        for key in ("abstract", "methods", "results", "discussion", "conclusions", "limitations"):
+            value = paper.get("sections", {}).get(key)
+            if value:
+                label = {
+                    "abstract": "摘要",
+                    "methods": "方法",
+                    "results": "结果",
+                    "discussion": "讨论",
+                    "conclusions": "结论",
+                    "limitations": "局限性",
+                }.get(key, key)
+                lines.extend([f"### {label}", value, ""])
+    return "\n".join(lines).strip() + "\n"
+
+
+def _image_prompt_facts(digest: Dict[str, Any], language: str) -> str:
+    zh = language.lower().startswith("zh")
+    lines = [
+        "# 总结图事实提示" if zh else "# Summary Image Fact Brief",
+        "",
+        "Use these verified facts only; keep in-image text short." if not zh else "仅使用这些已核对事实；图片内文字保持短标签。",
+        "",
+    ]
+    for paper in digest["papers"]:
+        lines.append(f"## {paper.get('title') or paper.get('relative_path')}")
+        for key, label in (("doi", "DOI"), ("journal", "Journal" if not zh else "期刊"), ("keywords", "Keywords" if not zh else "关键词")):
+            if paper.get(key):
+                lines.append(f"- {label}: {paper[key]}")
+        for sentence in paper.get("evidence_sentences", [])[:7]:
+            lines.append(f"- {sentence}")
+        lines.append("")
+    if zh:
+        lines.extend(
+            [
+                "建议版式：4-6 个面板，覆盖背景/问题、研究设计或数据、关键方法、主要结果、机制解释、结论意义。",
+                "只有空白、严重跑题、关键数字错误或整体不可读时才重生图片；轻微文字瑕疵放到 Word 正文中修正。",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "Suggested layout: 4-6 panels for background/question, design/data, methods, key results, mechanism, and implications.",
+                "Regenerate only for blank output, severe topic drift, wrong key numbers, or unreadable overall layout.",
+            ]
+        )
+    return "\n".join(lines).strip() + "\n"
+
+
+def _draft_summary(digest: Dict[str, Any], language: str) -> str:
+    zh = language.lower().startswith("zh")
+    if not digest["papers"]:
+        return ""
+    paper = digest["papers"][0]
+    nr = _not_reported(language)
+    lines: List[str] = []
+    if zh:
+        lines.extend(
+            [
+                "## 1. 题名与来源文件",
+                "",
+                "| 字段 | 内容 |",
+                "|---|---|",
+                f"| 来源文件 | {paper.get('relative_path') or nr} |",
+                f"| 论文题名 | {paper.get('title') or nr} |",
+                f"| 作者 | {paper.get('authors') or nr} |",
+                f"| 期刊 | {paper.get('journal') or nr} |",
+                f"| 年份 | {paper.get('year') or nr} |",
+                f"| DOI | {paper.get('doi') or nr} |",
+                f"| 关键词 | {paper.get('keywords') or nr} |",
+                "",
+                "## 2. 研究背景与问题",
+                "",
+                _clip_text(paper.get("sections", {}).get("introduction") or paper.get("sections", {}).get("abstract") or nr, 900),
+                "",
+                "## 3. 研究目的或假设",
+                "",
+                _clip_text(paper.get("sections", {}).get("abstract") or nr, 900),
+                "",
+                "## 4. 研究设计、数据、模型或实验路线",
+                "",
+                _clip_text(paper.get("sections", {}).get("methods") or nr, 1100),
+                "",
+                "## 5. 关键方法与技术路线",
+                "",
+            ]
+        )
+        for sentence in paper.get("evidence_sentences", [])[:6]:
+            lines.append(f"- {sentence}")
+        lines.extend(
+            [
+                "",
+                "## 6. 主要结果",
+                "",
+                _clip_text(paper.get("sections", {}).get("results") or nr, 1200),
+                "",
+                "## 7. 机制、解释或概念模型",
+                "",
+                _clip_text(paper.get("sections", {}).get("discussion") or nr, 1000),
+                "",
+                "## 8. 创新点与贡献",
+                "",
+                _clip_text((paper.get("sections", {}).get("highlights") or "") + "\n\n" + (paper.get("sections", {}).get("discussion") or ""), 900) or nr,
+                "",
+                "## 9. 局限性与偏倚风险",
+                "",
+                _clip_text(paper.get("sections", {}).get("limitations") or paper.get("sections", {}).get("discussion") or nr, 900),
+                "",
+                "## 10. 实践、临床或科学意义",
+                "",
+                _clip_text(paper.get("sections", {}).get("conclusions") or paper.get("sections", {}).get("discussion") or nr, 900),
+                "",
+                "## 11. 综合结论",
+                "",
+                _clip_text(paper.get("sections", {}).get("conclusions") or nr, 900),
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                "## 1. Title And Source Files",
+                "",
+                "| Field | Value |",
+                "|---|---|",
+                f"| Source file | {paper.get('relative_path') or nr} |",
+                f"| Title | {paper.get('title') or nr} |",
+                f"| Authors | {paper.get('authors') or nr} |",
+                f"| Journal | {paper.get('journal') or nr} |",
+                f"| Year | {paper.get('year') or nr} |",
+                f"| DOI | {paper.get('doi') or nr} |",
+                f"| Keywords | {paper.get('keywords') or nr} |",
+                "",
+                "## 2. Research Background And Problem",
+                "",
+                _clip_text(paper.get("sections", {}).get("introduction") or paper.get("sections", {}).get("abstract") or nr, 900),
+                "",
+                "## 3. Research Objective Or Hypothesis",
+                "",
+                _clip_text(paper.get("sections", {}).get("abstract") or nr, 900),
+                "",
+                "## 4. Study Design, Data, Model, Or Experimental Route",
+                "",
+                _clip_text(paper.get("sections", {}).get("methods") or nr, 1100),
+                "",
+                "## 5. Key Methods And Technical Route",
+                "",
+            ]
+        )
+        for sentence in paper.get("evidence_sentences", [])[:6]:
+            lines.append(f"- {sentence}")
+        lines.extend(
+            [
+                "",
+                "## 6. Main Results",
+                "",
+                _clip_text(paper.get("sections", {}).get("results") or nr, 1200),
+                "",
+                "## 7. Mechanism, Interpretation, Or Conceptual Model",
+                "",
+                _clip_text(paper.get("sections", {}).get("discussion") or nr, 1000),
+                "",
+                "## 8. Innovation And Contribution",
+                "",
+                _clip_text((paper.get("sections", {}).get("highlights") or "") + "\n\n" + (paper.get("sections", {}).get("discussion") or ""), 900) or nr,
+                "",
+                "## 9. Limitations And Risk Of Bias",
+                "",
+                _clip_text(paper.get("sections", {}).get("limitations") or paper.get("sections", {}).get("discussion") or nr, 900),
+                "",
+                "## 10. Practical, Clinical, Or Scientific Implications",
+                "",
+                _clip_text(paper.get("sections", {}).get("conclusions") or paper.get("sections", {}).get("discussion") or nr, 900),
+                "",
+                "## 11. Integrated Conclusion",
+                "",
+                _clip_text(paper.get("sections", {}).get("conclusions") or nr, 900),
+            ]
+        )
+    if len(digest["papers"]) > 1:
+        heading = "## 12. 跨论文综合提示" if zh else "## 12. Cross-Paper Synthesis Notes"
+        lines.extend(["", heading, ""])
+        for other in digest["papers"][1:]:
+            lines.append(f"- {other.get('relative_path')}: {other.get('title') or nr}")
+    return "\n".join(lines).strip() + "\n"
+
+
+def cmd_digest(args: argparse.Namespace) -> int:
+    work_dir = Path(args.work_dir).resolve()
+    extracted = Path(args.extracted).resolve() if args.extracted else work_dir / "extracted_papers.md"
+    metadata_path = Path(args.metadata).resolve() if args.metadata else work_dir / "source_metadata.json"
+    if not extracted.exists():
+        raise SystemExit(f"Extracted Markdown does not exist: {extracted}")
+    metadata: Dict[str, Any] = {}
+    if metadata_path.exists():
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    markdown = extracted.read_text(encoding="utf-8")
+    digest = {
+        "source_metadata": metadata,
+        "papers": [_digest_paper(chunk, args.max_section_chars) for chunk in _paper_chunks(markdown)],
+    }
+    digest_json = work_dir / "paper_digest.json"
+    digest_md = work_dir / "paper_digest.md"
+    image_facts = work_dir / "image_prompt_facts.md"
+    draft = work_dir / "summary_draft.md"
+    digest_json.write_text(json.dumps(digest, ensure_ascii=False, indent=2), encoding="utf-8")
+    digest_md.write_text(_digest_markdown(digest, args.language), encoding="utf-8")
+    image_facts.write_text(_image_prompt_facts(digest, args.language), encoding="utf-8")
+    draft.write_text(_draft_summary(digest, args.language), encoding="utf-8")
+    print(
+        json.dumps(
+            {
+                "digest_json": str(digest_json),
+                "digest_markdown": str(digest_md),
+                "image_prompt_facts": str(image_facts),
+                "summary_draft": str(draft),
+                "papers": len(digest["papers"]),
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def cmd_draft(args: argparse.Namespace) -> int:
+    digest_path = Path(args.digest).resolve()
+    out = Path(args.out).resolve()
+    if not digest_path.exists():
+        raise SystemExit(f"Digest JSON does not exist: {digest_path}")
+    digest = json.loads(digest_path.read_text(encoding="utf-8"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(_draft_summary(digest, args.language), encoding="utf-8")
+    print(json.dumps({"out": str(out), "digest": str(digest_path)}, ensure_ascii=False))
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    docx = Path(args.docx).resolve()
+    if not docx.exists():
+        raise SystemExit(f"DOCX does not exist: {docx}")
+    result: Dict[str, Any] = {
+        "docx": str(docx),
+        "valid_zip": False,
+        "has_document_xml": False,
+        "media_count": 0,
+        "has_heading1": False,
+        "has_heading2": False,
+        "has_body_text": False,
+        "has_table_header": False,
+        "has_table_body": False,
+        "paragraphs": 0,
+        "tables": 0,
+        "ok": False,
+    }
+    try:
+        with zipfile.ZipFile(docx) as zf:
+            entries = {entry.filename for entry in zf.infolist()}
+            result["valid_zip"] = True
+            result["has_document_xml"] = "word/document.xml" in entries
+            result["media_count"] = sum(1 for name in entries if name.startswith("word/media/"))
+            if result["has_document_xml"]:
+                xml = zf.read("word/document.xml").decode("utf-8", errors="replace")
+                result["has_heading1"] = "Heading1" in xml
+                result["has_heading2"] = "Heading2" in xml
+                result["has_body_text"] = "BodyText" in xml
+                result["has_table_header"] = "TableHeader" in xml
+                result["has_table_body"] = "TableBody" in xml
+                result["paragraphs"] = len(re.findall(r"<w:p[ >]", xml))
+                result["tables"] = len(re.findall(r"<w:tbl[ >]", xml))
+    except zipfile.BadZipFile:
+        result["error"] = "bad zip file"
+    required = [
+        result["valid_zip"],
+        result["has_document_xml"],
+        result["has_heading1"],
+        result["has_heading2"],
+        result["has_body_text"],
+    ]
+    if args.expect_image:
+        required.append(result["media_count"] >= 1)
+    result["ok"] = bool(all(required))
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if result["ok"] else 1
 
 
 def _image_size(path: Path) -> Tuple[int, int, str]:
@@ -873,13 +1505,28 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     extract = sub.add_parser("extract", help="Extract text from .docx papers, or PDFs when no DOCX is available")
-    extract.add_argument("--input-dir", required=True)
-    extract.add_argument("--work-dir", required=True)
+    extract.add_argument("--input-dir", default=".")
+    extract.add_argument("--input-file", action="append", help="Process a specific .docx or .pdf file; repeat for multiple files")
+    extract.add_argument("--work-dir", default="auto", help="Temporary work directory. Use 'auto' to create one safely.")
     extract.add_argument("--recursive", action="store_true")
     extract.add_argument("--include-pdf", dest="include_pdf", action="store_true", default=True)
     extract.add_argument("--no-pdf", dest="include_pdf", action="store_false")
     extract.add_argument("--max-chars-per-file", type=int, default=0)
     extract.set_defaults(func=cmd_extract)
+
+    digest = sub.add_parser("digest", help="Create a compact paper digest, image facts, and summary draft from extracted text")
+    digest.add_argument("--work-dir", required=True)
+    digest.add_argument("--extracted", default="")
+    digest.add_argument("--metadata", default="")
+    digest.add_argument("--language", default="zh-CN")
+    digest.add_argument("--max-section-chars", type=int, default=1400)
+    digest.set_defaults(func=cmd_digest)
+
+    draft = sub.add_parser("draft", help="Regenerate a starter summary Markdown file from paper_digest.json")
+    draft.add_argument("--digest", required=True)
+    draft.add_argument("--out", required=True)
+    draft.add_argument("--language", default="zh-CN")
+    draft.set_defaults(func=cmd_draft)
 
     build = sub.add_parser("build", help="Build final .docx from Markdown and optional image")
     build.add_argument("--summary", required=True)
@@ -889,6 +1536,11 @@ def build_parser() -> argparse.ArgumentParser:
     build.add_argument("--title", default="")
     build.add_argument("--max-image-width-inches", default="6.3")
     build.set_defaults(func=cmd_build)
+
+    validate = sub.add_parser("validate", help="Validate a generated DOCX package and required report styles")
+    validate.add_argument("--docx", required=True)
+    validate.add_argument("--expect-image", action="store_true")
+    validate.set_defaults(func=cmd_validate)
 
     return parser
 

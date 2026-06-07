@@ -21,7 +21,7 @@ Word 报告的第一页会先放总结图，后面再放论文的结构化总结
 - 准备课题组汇报、文献分享、journal club 或导师讨论前，把论文内容整理成 Word 版笔记。
 - 对同一文件夹中的多篇论文做综合梳理，比较研究对象、方法路线、关键结果和证据缺口。
 - 处理医学、药学、生物学、工程、计算机等领域的论文，提取研究设计、数据来源、模型、终点、结果数字和局限性。
-- 把零散的 `.docx` 或可提取文本的 `.pdf` 论文整理成统一格式的中文或英文总结报告。
+- 把零散的 `.docx` 或可提取文本的 `.pdf` 论文整理成统一格式的中文总结报告；英文论文也应翻译并综合为中文正文。
 - 给后续 PPT、汇报稿、读书笔记或课题综述准备基础材料。
 
 它不适合单独完成这些任务：
@@ -44,19 +44,19 @@ Papersum 的完整流程如下：
    如果没有 `.docx`，则回退到 `.pdf` 文件。文件扩展名大小写不敏感，例如 `.DOCX`、`.docx`、`.PDF`、`.pdf` 都可以识别。
 
 3. 提取论文文本  
-   使用内置脚本 `scripts/paper_summary.py` 提取正文、段落和表格信息。DOCX 提取和 DOCX 生成只依赖 Python 标准库。PDF 提取是 best-effort，会优先尝试本地可用的 `pypdf`、`PyPDF2` 或 `pdftotext`，再尝试内置的简易文本流解析。
+   使用内置脚本 `scripts/paper_summary.py` 提取正文、段落和表格信息。如果只想处理用户明确指定的一篇论文，可以使用 `--input-file`；临时目录建议使用 `--work-dir auto`，脚本会优先创建系统临时目录，在受限环境中自动回退到项目内隐藏临时目录。DOCX 提取和 DOCX 生成只依赖 Python 标准库。PDF 提取是 best-effort，会优先尝试本地可用的 `pypdf`、`PyPDF2` 或 `pdftotext`，再尝试内置的简易文本流解析。
 
-4. 生成临时 Markdown 草稿  
-   agent 会读取提取出的论文文本，并根据 `references/summary-template.md` 起草结构化总结。“题名与来源文件”部分应整理为紧凑 Markdown 表格，正文主要章节尽量使用 `## 1. 研究背景与问题` 这类真实 Markdown 标题。中间的提取结果、图片提示词、Markdown 草稿和元数据都应该放在系统临时目录，不作为最终交付文件保留。
+4. 生成事实包和临时 Markdown 草稿  
+   提取后运行 `digest` 命令，生成 `paper_digest.md`、`image_prompt_facts.md` 和 `summary_draft.md`。agent 应优先使用这个压缩后的事实包起草总结和图片提示词，只有当方法、结果、局限性或表格细节不足时，才打开完整 `extracted_papers.md`。这样可以减少上下文读取和额度消耗。“题名与来源文件”部分应整理为紧凑 Markdown 表格，正文主要章节尽量使用 `## 1. 研究背景与问题` 这类真实 Markdown 标题。中间的提取结果、图片提示词、Markdown 草稿和元数据都应该放在临时目录，不作为最终交付文件保留。
 
 5. 生成论文总结图  
-   默认使用可用的图像生成工具，例如 `image_gen`。总结图应当是信息密集型的学术图解，通常包含研究背景、研究设计、关键方法、主要结果、机制解释和结论意义。图片中文字应尽量短，详细内容放到 Word 报告正文中。只有当用户明确要求跳过图片时，才省略这一步。
+   默认使用可用的图像生成工具，例如 `image_gen`。图片提示词应基于 `image_prompt_facts.md` 和修订后的总结正文，而不是直接喂入完整论文提取文本。总结图应当是信息密集型的学术图解，通常包含研究背景、研究设计、关键方法、主要结果、机制解释和结论意义。图片中文字应尽量短，详细内容放到 Word 报告正文中。只有当用户明确要求跳过图片时，才省略这一步。
 
 6. 生成 Word 报告  
    使用内置脚本把总结图和 Markdown 正文合并成一个 `.docx` 文件。默认报告会先插入图片，然后分页，再插入结构化文字内容；无图模式下，报告从标题和正文开始。脚本会生成 Office XML、样式、表格和图片嵌入关系，并对中文报告正文做更明确的排版：章节标题和正文使用不同颜色，普通段落使用可读行距和首行缩进，“题名与来源文件”可用紧凑表格呈现，表格标题行有底色，两列表格的第一列会强调显示，大表格有交替行底色。
 
 7. 校验和清理  
-   最终目录只应保留本次流程要求的最终文件：默认是一张 `.png` 总结图和一个 `.docx` 报告；如果用户明确要求不生成图片，则只保留一个 `.docx` 报告。临时提取文件、提示词、Markdown 草稿和 JSON 元数据不应作为最终文件保留，除非用户明确要求保留诊断材料。
+   标准图片流程下，使用 `scripts/paper_summary.py validate --docx <final-docx> --expect-image` 校验 Word 是否为有效 DOCX、是否嵌入图片并包含报告样式。最终目录只应保留本次流程要求的最终文件：默认是一张 `.png` 总结图和一个 `.docx` 报告；如果用户明确要求不生成图片，则只保留一个 `.docx` 报告。临时提取文件、提示词、Markdown 草稿和 JSON 元数据不应作为最终文件保留，除非用户明确要求保留诊断材料。
 
 ## 安装方法
 
@@ -147,6 +147,10 @@ $papersum 请处理 C:\path\to\paper-folder 里的论文，输出中文学术风
 ```
 
 ```text
+$papersum 只处理当前文件夹里的 2026 Shen CNS.docx，生成一张总结图和一个 Word 总结。
+```
+
+```text
 $papersum Use the PDF papers here and generate one summary image plus one DOCX report.
 ```
 
@@ -199,7 +203,7 @@ $papersum 请递归查找这个项目目录下的论文文件，并生成总结�
 提取论文文本：
 
 ```bash
-python scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir <temp-work-dir>
+python scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir auto
 ```
 
 生成最终 Word 报告：
@@ -217,13 +221,13 @@ python scripts/paper_summary.py build --summary <temp-work-dir>/summary.md --no-
 如果 `python` 不可用，请换成当前环境中的 Python 命令，例如：
 
 ```bash
-python3 scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir <temp-work-dir>
+python3 scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir auto
 ```
 
 或：
 
 ```bash
-py scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir <temp-work-dir>
+py scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir auto
 ```
 
 ## 兼容性说明
@@ -239,3 +243,4 @@ py scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir <temp-wor
 ## 项目定位和限制
 
 Papersum 主要用于日常学习、科研阅读和个人工作流中的论文快速总结。目前它还不完善，不能保证适配所有论文格式、所有 PDF 类型或所有 agent 运行环境。生成内容也需要人工复核，尤其是研究结论、数据数字、统计结果、临床意义和局限性等高风险信息。
+
