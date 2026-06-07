@@ -1,6 +1,6 @@
 # Papersum
 
-[Chinese README](README.zh-CN.md)
+[中文文档 README](README.zh-CN.md)
 
 Papersum is a Codex skill for turning local research papers into a compact, reusable summary package. It reads `.docx` papers from a project directory first, falls back to `.pdf` papers when no DOCX source is available, extracts the source text, drafts a structured Simplified Chinese synthesis, generates one paper-summary image by default unless explicitly skipped, and builds a polished Chinese Word report.
 
@@ -244,5 +244,4 @@ py scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir auto
 ## Project Status And Limitations
 
 Papersum is intended for everyday research reading, learning, and personal workflow support. It is not yet a complete or fully polished scholarly automation system. It may not handle every paper format, every PDF type, or every agent runtime environment. Generated content should be reviewed by a human, especially for study conclusions, numerical results, statistical claims, clinical implications, and limitations.
-
 
