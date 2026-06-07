@@ -1,13 +1,15 @@
 # Papersum
 
-Papersum 是一个用于论文快速整理的 Codex skill。它可以读取本地项目目录中的研究论文文件，提取论文正文，生成一张论文总结图，并把总结图和结构化文字综述合并为一个 Word 报告。
+Papersum 是一个用于论文快速整理的 Codex skill。它会优先读取本地项目目录中的 `.docx` 论文；如果没有可用 DOCX，则回退读取 `.pdf` 论文。随后提取论文正文，生成结构化文字综述，默认生成一张论文总结图，并把总结图和正文合并为一个 Word 报告。
 
-标准产出是两个文件：
+默认标准产出是两个文件：
 
 - 一张论文总结图：`<directory-name>_paper_summary.png`
 - 一个 Word 总结报告：`<directory-name>_paper_summary.docx`
 
 Word 报告的第一页会先放总结图，后面再放论文的结构化总结、方法、结果、局限性和综合结论。
+
+如果用户明确要求“不生成总结图”“只生成 DOCX”以节省时间或图片额度，则只生成最终 `.docx` 报告，不创建 PNG，也不在 Word 中插入占位图片。
 
 ## 适用场景
 
@@ -45,16 +47,16 @@ Papersum 的完整流程如下：
    使用内置脚本 `scripts/paper_summary.py` 提取正文、段落和表格信息。DOCX 提取和 DOCX 生成只依赖 Python 标准库。PDF 提取是 best-effort，会优先尝试本地可用的 `pypdf`、`PyPDF2` 或 `pdftotext`，再尝试内置的简易文本流解析。
 
 4. 生成临时 Markdown 草稿  
-   agent 会读取提取出的论文文本，并根据 `references/summary-template.md` 起草结构化总结。中间的提取结果、图片提示词、Markdown 草稿和元数据都应该放在系统临时目录，不作为最终交付文件保留。
+   agent 会读取提取出的论文文本，并根据 `references/summary-template.md` 起草结构化总结。“题名与来源文件”部分应整理为紧凑 Markdown 表格，正文主要章节尽量使用 `## 1. 研究背景与问题` 这类真实 Markdown 标题。中间的提取结果、图片提示词、Markdown 草稿和元数据都应该放在系统临时目录，不作为最终交付文件保留。
 
 5. 生成论文总结图  
-   默认使用可用的图像生成工具，例如 `image_gen`。总结图应当是信息密集型的学术图解，通常包含研究背景、研究设计、关键方法、主要结果、机制解释和结论意义。图片中文字应尽量短，详细内容放到 Word 报告正文中。
+   默认使用可用的图像生成工具，例如 `image_gen`。总结图应当是信息密集型的学术图解，通常包含研究背景、研究设计、关键方法、主要结果、机制解释和结论意义。图片中文字应尽量短，详细内容放到 Word 报告正文中。只有当用户明确要求跳过图片时，才省略这一步。
 
 6. 生成 Word 报告  
-   使用内置脚本把总结图和 Markdown 正文合并成一个 `.docx` 文件。报告会先插入图片，然后分页，再插入结构化文字内容。脚本会生成基础 Office XML、样式、表格和图片嵌入关系。
+   使用内置脚本把总结图和 Markdown 正文合并成一个 `.docx` 文件。默认报告会先插入图片，然后分页，再插入结构化文字内容；无图模式下，报告从标题和正文开始。脚本会生成 Office XML、样式、表格和图片嵌入关系，并对中文报告正文做更明确的排版：章节标题和正文使用不同颜色，普通段落使用可读行距和首行缩进，“题名与来源文件”可用紧凑表格呈现，表格标题行有底色，两列表格的第一列会强调显示，大表格有交替行底色。
 
 7. 校验和清理  
-   最终目录只应保留一张 `.png` 总结图和一个 `.docx` 报告。临时提取文件、提示词、Markdown 草稿和 JSON 元数据不应作为最终文件保留，除非用户明确要求保留诊断材料。
+   最终目录只应保留本次流程要求的最终文件：默认是一张 `.png` 总结图和一个 `.docx` 报告；如果用户明确要求不生成图片，则只保留一个 `.docx` 报告。临时提取文件、提示词、Markdown 草稿和 JSON 元数据不应作为最终文件保留，除非用户明确要求保留诊断材料。
 
 ## 安装方法
 
@@ -102,6 +104,7 @@ npx skills add SCZ1174/agent-skills@papersum -g -y
 papersum/
 ├── SKILL.md
 ├── README.md
+├── README.zh-CN.md
 ├── agents/
 ├── references/
 └── scripts/
@@ -115,7 +118,7 @@ papersum/
 
 - Codex 或其他支持本地 skills 的 agent 环境。
 - Python 可用，命令可能是 `python`、`python3`、`py`，或宿主环境提供的 Python 解释器。
-- 可用的图像生成能力，例如 `image_gen`，用于生成标准交付包中的总结图。
+- 可用的图像生成能力，例如 `image_gen`，用于生成标准交付包中的总结图。如果用户明确要求只生成文本版 DOCX，则不需要图片生成能力。
 
 可选依赖：
 
@@ -127,7 +130,7 @@ papersum/
 
 ## 使用方法
 
-调用时建议使用 `$papersum`，不是 `/papersum`。
+调用时建议优先使用 `$papersum`。如果你的 Codex 客户端或运行环境支持 slash 风格的 skill 别名，`/papersum` 也可以使用；不确定时，用 `$papersum` 最稳妥，因为这是标准的 skill 调用形式。
 
 常见提示词：
 
@@ -147,6 +150,12 @@ $papersum 请处理 C:\path\to\paper-folder 里的论文，输出中文学术风
 $papersum Use the PDF papers here and generate one summary image plus one DOCX report.
 ```
 
+如果想节省时间或图片额度，可以明确要求只生成文本版 Word 报告：
+
+```text
+$papersum 请处理这里的论文，只生成 DOCX 总结报告，不生成论文总结图。
+```
+
 如果论文在子文件夹中，可以明确要求递归查找：
 
 ```text
@@ -162,10 +171,12 @@ $papersum 请递归查找这个项目目录下的论文文件，并生成总结�
 <directory-name>_paper_summary.docx
 ```
 
+如果用户明确要求不生成图片，则只输出最终 `.docx` 报告，不创建 PNG 文件。
+
 最终 Word 报告通常包含：
 
 - 论文总结图。
-- 题名与来源文件信息。
+- 题名与来源文件信息，使用紧凑表格整理。
 - 研究背景与问题。
 - 研究目标或假设。
 - 研究设计、数据、模型或实验路线。
@@ -178,6 +189,8 @@ $papersum 请递归查找这个项目目录下的论文文件，并生成总结�
 - 综合结论。
 
 如果处理多篇论文，报告还应尽量包含跨论文比较、共识发现、冲突发现、证据缺口和未来研究方向。
+
+正文排版面向 Word 阅读而不是纯文本导出：章节标题和正文颜色有区分，普通段落有更清晰的行距和首行缩进，表格有标题行底色、两列表格首列强调和较大表格交替行底色。
 
 ## 脚本命令
 
@@ -193,6 +206,12 @@ python scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir <temp
 
 ```bash
 python scripts/paper_summary.py build --summary <temp-work-dir>/summary.md --image <summary-image.png> --out <paper-dir>/<name>_paper_summary.docx --title "<report-title>"
+```
+
+如果用户明确要求不生成总结图，可以生成无图版 Word 报告：
+
+```bash
+python scripts/paper_summary.py build --summary <temp-work-dir>/summary.md --no-image --out <paper-dir>/<name>_paper_summary.docx --title "<report-title>"
 ```
 
 如果 `python` 不可用，请换成当前环境中的 Python 命令，例如：
@@ -213,8 +232,8 @@ py scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir <temp-wor
 - 文件扩展名大小写不敏感，支持 `.docx`、`.DOCX`、`.pdf`、`.PDF`。
 - DOCX 提取和 DOCX 生成使用 Python 标准库实现，不需要 Office、LibreOffice、Pandoc 或 python-docx。
 - PDF 提取是 best-effort。扫描版、图片型、加密、复杂双栏或公式密集 PDF 可能失败或提取质量较差。
-- 如果没有图像生成能力，标准的“两文件交付”无法自动完成。此时应让用户提供 PNG/JPEG 图片，或明确接受非标准降级输出。
-- 生成的 Word 文件使用通用 Office XML，并为中文文本请求 Microsoft YaHei 字体。非 Windows 系统可能自动替换字体，但文件结构应保持有效。
+- 如果没有图像生成能力，标准的“两文件交付”无法自动完成。此时应让用户提供 PNG/JPEG 图片，或明确接受只生成文本版 DOCX 的降级输出。
+- 生成的 Word 文件使用通用 Office XML，并为中文文本请求 Microsoft YaHei 字体。脚本会同时写入命名样式和直接格式，使标题、正文和表格在 Word 或常见预览器中保持可见排版。非 Windows 系统可能自动替换字体，但文件结构应保持有效。
 - 图片生成模型可能产生不准确或难以阅读的图中文字，因此详细事实应以 Word 正文为准。
 
 ## 项目定位和限制

@@ -2,14 +2,16 @@
 
 [中文文档 / Chinese README](README.zh-CN.md)
 
-Papersum is a Codex skill for turning local research papers into a compact, reusable summary package. It reads papers from a project directory, extracts the source text, drafts a structured synthesis, generates one paper-summary image, and builds a polished Word report.
+Papersum is a Codex skill for turning local research papers into a compact, reusable summary package. It reads `.docx` papers from a project directory first, falls back to `.pdf` papers when no DOCX source is available, extracts the source text, drafts a structured synthesis, optionally generates one paper-summary image, and builds a polished Word report.
 
-The standard output package contains exactly two final files:
+The standard output package contains exactly two final files by default:
 
 - one paper summary image: `<directory-name>_paper_summary.png`
 - one Word summary report: `<directory-name>_paper_summary.docx`
 
 The Word report starts with the summary image, followed by structured written synthesis covering the research background, methods, findings, limitations, and integrated conclusion.
+
+If the user explicitly asks to skip the summary image to save time or image quota, Papersum produces only the final `.docx` report and does not create or embed a placeholder PNG.
 
 ## When To Use This Skill
 
@@ -46,16 +48,16 @@ Papersum follows a fixed workflow so the final output stays predictable.
    The bundled script `scripts/paper_summary.py` extracts paragraphs and tables. DOCX extraction uses only the Python standard library. PDF extraction is best-effort: the script tries optional local extractors such as `pypdf`, `PyPDF2`, or `pdftotext`, then falls back to a simple bundled text-stream parser for selectable-text PDFs.
 
 4. Draft a temporary Markdown synthesis  
-   The agent reads the extracted text and the template in `references/summary-template.md`, then drafts a structured summary in the user's language. Extraction files, prompt drafts, metadata, and Markdown drafts should stay in the operating system temp directory.
+   The agent reads the extracted text and the template in `references/summary-template.md`, then drafts a structured summary in the user's language. The title/source section should be a compact Markdown table, and main sections should use real Markdown headings such as `## 1. Research Background And Problem`. Extraction files, prompt drafts, metadata, and Markdown drafts should stay in the operating system temp directory.
 
 5. Generate one paper summary image  
-   The default workflow uses an available image generation tool, such as `image_gen`, to create one information-dense research infographic or graphical abstract. The image should use short labels and visual structure; detailed facts belong in the Word report body.
+   The default workflow uses an available image generation tool, such as `image_gen`, to create one information-dense research infographic or graphical abstract. The image should use short labels and visual structure; detailed facts belong in the Word report body. Skip this step only when the user explicitly requests a text-only report.
 
 6. Build the final Word report  
-   The bundled script combines the selected image and Markdown body into a standalone `.docx` file. The report places the image first, inserts a page break, and then adds the written synthesis with report-oriented Word styling.
+   The bundled script combines the selected image and Markdown body into a standalone `.docx` file. The default report places the image first, inserts a page break, and then adds the written synthesis. In text-only mode, the report starts directly with the title and written synthesis. The builder applies report-oriented Word styling, including colored section headings, readable Chinese body text, first-line indentation, compact source information tables, shaded table headers, first-column emphasis for two-column tables, and alternating row shading for larger tables.
 
 7. Validate and clean up  
-   The final paper directory should contain only the requested final image and final DOCX report from this workflow. Temporary extracted text, prompts, Markdown drafts, and JSON metadata should not be kept as final deliverables unless the user explicitly asks for diagnostics.
+   The final paper directory should contain only the requested final files from this workflow: normally one image and one DOCX report, or only one DOCX report when the user requested no image. Temporary extracted text, prompts, Markdown drafts, and JSON metadata should not be kept as final deliverables unless the user explicitly asks for diagnostics.
 
 ## Installation
 
@@ -117,7 +119,7 @@ Required:
 
 - Codex or another compatible agent environment that can load local skills.
 - Python available as `python`, `python3`, `py`, or a bundled interpreter.
-- An image generation capability, such as `image_gen`, for the standard two-file deliverable.
+- An image generation capability, such as `image_gen`, for the standard two-file deliverable. This is not required when the user explicitly requests a text-only DOCX report.
 
 Optional but useful for PDF extraction:
 
@@ -129,7 +131,7 @@ DOCX input and DOCX output do not require Office, LibreOffice, Pandoc, or `pytho
 
 ## Usage
 
-Invoke the skill with `$papersum`, not `/papersum`.
+Prefer invoking the skill with `$papersum`. If your Codex client or runtime supports slash-style skill aliases, `/papersum` can also work; when in doubt, use `$papersum` because it is the standard skill invocation form.
 
 Typical prompts:
 
@@ -149,6 +151,12 @@ $papersum Process C:\path\to\paper-folder and produce a Chinese academic-style p
 $papersum Use the PDF papers here and generate one summary image plus one DOCX report.
 ```
 
+To save time or image quota, explicitly ask for a text-only report:
+
+```text
+$papersum Process the paper files here and create only the DOCX report. Do not generate the summary image.
+```
+
 For nested paper folders, ask for recursive search explicitly:
 
 ```text
@@ -164,10 +172,12 @@ If the user does not name output files, Papersum writes the final files to the t
 <directory-name>_paper_summary.docx
 ```
 
+If the user explicitly asks not to generate an image, Papersum writes only the final DOCX report and does not create a PNG.
+
 The Word report usually includes:
 
 - Paper summary image.
-- Title and source-file information.
+- Title and source-file information, formatted as a compact table.
 - Research background and problem.
 - Research objective or hypothesis.
 - Study design, dataset, model, or experimental route.
@@ -180,6 +190,8 @@ The Word report usually includes:
 - Integrated conclusion.
 
 For multiple papers, the report should also synthesize cross-paper comparison, consensus findings, conflicting findings, evidence gaps, and future work.
+
+The written body is designed for readability in Word rather than plain text export: section titles and body text use different colors, normal paragraphs use readable spacing and first-line indentation, and tables use shaded headers and row emphasis.
 
 ## Script Commands
 
@@ -195,6 +207,12 @@ Build the final Word report:
 
 ```bash
 python scripts/paper_summary.py build --summary <temp-work-dir>/summary.md --image <summary-image.png> --out <paper-dir>/<name>_paper_summary.docx --title "<report-title>"
+```
+
+Build a text-only Word report when the user explicitly skips image generation:
+
+```bash
+python scripts/paper_summary.py build --summary <temp-work-dir>/summary.md --no-image --out <paper-dir>/<name>_paper_summary.docx --title "<report-title>"
 ```
 
 If `python` is not available, use the Python command for your environment:
@@ -215,8 +233,8 @@ py scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir <temp-wor
 - File extensions are handled case-insensitively for `.docx`, `.DOCX`, `.pdf`, and `.PDF`.
 - DOCX extraction and DOCX generation use only the Python standard library.
 - PDF extraction is best-effort. Scanned, image-only, encrypted, complex two-column, or formula-heavy PDFs may fail or extract poorly.
-- If no image generation tool is available, the standard two-file deliverable cannot be completed automatically. Ask the user to provide a PNG/JPEG image or explicitly approve a non-standard fallback.
-- The generated Word file uses common Office XML and requests Microsoft YaHei for Chinese text. Non-Windows systems may substitute fonts, but the document package should remain valid.
+- If no image generation tool is available, the standard two-file deliverable cannot be completed automatically. Ask the user to provide a PNG/JPEG image or explicitly approve a text-only fallback.
+- The generated Word file uses common Office XML and requests Microsoft YaHei for Chinese text. It applies both named styles and direct formatting so headings, normal paragraphs, and tables remain visibly formatted in Word-style previewers. Non-Windows systems may substitute fonts, but the document package should remain valid.
 - Image models can produce inaccurate or unreadable text inside generated images. Treat the Word body as the source of detailed factual content.
 
 ## Project Status And Limitations

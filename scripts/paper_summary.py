@@ -483,9 +483,60 @@ def _emu(inches: float) -> int:
     return int(inches * 914400)
 
 
-def _run(text: str, bold: bool = False) -> str:
+RUN_FORMATS = {
+    "Heading1": {"bold": True, "color": "17365D", "size": "34"},
+    "Heading2": {"bold": True, "color": "1F4E79", "size": "28"},
+    "Heading3": {"bold": True, "color": "0F6B78", "size": "24"},
+    "BodyText": {"color": "333333", "size": "21"},
+    "ListParagraph": {"color": "333333", "size": "21"},
+    "TableHeader": {"bold": True, "color": "FFFFFF", "size": "19"},
+    "TableBody": {"color": "333333", "size": "19"},
+}
+
+
+PARAGRAPH_FORMATS = {
+    "Heading1": {
+        "prefix": '<w:keepNext/><w:spacing w:before="180" w:after="220"/><w:jc w:val="center"/>',
+    },
+    "Heading2": {
+        "prefix": (
+            '<w:keepNext/><w:spacing w:before="260" w:after="150"/>'
+            '<w:shd w:fill="EAF2F8"/><w:ind w:left="120"/>'
+            '<w:pBdr><w:left w:val="single" w:sz="18" w:space="4" w:color="1F4E79"/>'
+            '<w:bottom w:val="single" w:sz="4" w:space="4" w:color="D9E2F3"/></w:pBdr>'
+        ),
+    },
+    "Heading3": {
+        "prefix": '<w:keepNext/><w:spacing w:before="170" w:after="90"/>',
+    },
+    "BodyText": {
+        "prefix": '<w:spacing w:before="50" w:after="130" w:line="330" w:lineRule="auto"/><w:ind w:firstLine="420"/>',
+    },
+    "ListParagraph": {
+        "prefix": '<w:spacing w:after="90" w:line="310" w:lineRule="auto"/><w:ind w:left="560" w:hanging="240"/>',
+    },
+    "TableHeader": {
+        "prefix": '<w:spacing w:before="30" w:after="30"/><w:jc w:val="center"/>',
+    },
+    "TableBody": {
+        "prefix": '<w:spacing w:before="30" w:after="30" w:line="270" w:lineRule="auto"/>',
+    },
+}
+
+
+def _run(text: str, bold: bool = False, style: Optional[str] = None) -> str:
     safe = escape(_clean_xml_text(text))
-    props = "<w:rPr><w:b/></w:rPr>" if bold else ""
+    fmt = dict(RUN_FORMATS.get(style or "", {}))
+    if bold:
+        fmt["bold"] = True
+    props_parts = ['<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Microsoft YaHei"/>']
+    if fmt.get("bold"):
+        props_parts.append("<w:b/>")
+    if fmt.get("color"):
+        props_parts.append(f'<w:color w:val="{fmt["color"]}"/>')
+    if fmt.get("size"):
+        props_parts.append(f'<w:sz w:val="{fmt["size"]}"/>')
+    props = f"<w:rPr>{''.join(props_parts)}</w:rPr>"
     return f"<w:r>{props}<w:t xml:space=\"preserve\">{safe}</w:t></w:r>"
 
 
@@ -493,10 +544,11 @@ def _p(text: str = "", style: Optional[str] = None, align: Optional[str] = None)
     props: List[str] = []
     if style:
         props.append(f'<w:pStyle w:val="{style}"/>')
+        props.append(PARAGRAPH_FORMATS.get(style, {}).get("prefix", ""))
     if align:
         props.append(f'<w:jc w:val="{align}"/>')
     ppr = f"<w:pPr>{''.join(props)}</w:pPr>" if props else ""
-    return f"<w:p>{ppr}{_run(text) if text else ''}</w:p>"
+    return f"<w:p>{ppr}{_run(text, style=style) if text else ''}</w:p>"
 
 
 def _page_break() -> str:
@@ -539,6 +591,7 @@ def _markdown_blocks(markdown: str) -> List[str]:
         if not stripped:
             i += 1
             continue
+        plain_heading = _plain_numbered_heading(stripped)
         if stripped.startswith("### "):
             blocks.append(_p(stripped[4:].strip(), "Heading3"))
         elif stripped.startswith("## "):
@@ -552,6 +605,14 @@ def _markdown_blocks(markdown: str) -> List[str]:
                     continue
         elif stripped.startswith("# "):
             blocks.append(_p(stripped[2:].strip(), "Heading1"))
+        elif plain_heading:
+            blocks.append(_p(plain_heading, "Heading2"))
+            if _is_source_heading(plain_heading):
+                field_lines, next_i = _collect_field_lines(lines, i + 1)
+                if len(field_lines) >= 2:
+                    blocks.append(_field_table_from_lines(field_lines))
+                    i = next_i
+                    continue
         elif re.match(r"^[-*]\s+", stripped):
             blocks.append(_p("• " + re.sub(r"^[-*]\s+", "", stripped), "ListParagraph"))
         elif re.match(r"^\d+[.)]\s+", stripped):
@@ -589,6 +650,16 @@ def _is_source_heading(text: str) -> bool:
         "标题与来源文件",
         "标题和来源文件",
     }
+
+
+def _plain_numbered_heading(text: str) -> str:
+    if len(text) > 42:
+        return ""
+    if re.match(r"^\d+[.)、]\s*[^，。；:：]{2,}$", text):
+        return text
+    if re.match(r"^[一二三四五六七八九十]+[、.．]\s*[^，。；:：]{2,}$", text):
+        return text
+    return ""
 
 
 def _collect_field_lines(lines: Sequence[str], start: int) -> Tuple[List[str], int]:
@@ -632,12 +703,18 @@ def _table_from_markdown(lines: Sequence[str]) -> str:
     for row_idx, row in enumerate(rows):
         cell_width = max(1600, int(9200 / max(len(row), 1)))
         cells_xml = []
-        for cell in row:
-            shading = '<w:shd w:fill="1F4E79"/>' if row_idx == 0 else ""
+        for col_idx, cell in enumerate(row):
+            shading = ""
+            if row_idx == 0:
+                shading = '<w:shd w:fill="1F4E79"/>'
+            elif col_idx == 0 and len(row) == 2:
+                shading = '<w:shd w:fill="DDEBF7"/>'
+            elif row_idx % 2 == 0:
+                shading = '<w:shd w:fill="F7FAFC"/>'
             v_align = '<w:vAlign w:val="center"/>'
             margins = (
-                '<w:tcMar><w:top w:w="90" w:type="dxa"/><w:left w:w="90" w:type="dxa"/>'
-                '<w:bottom w:w="90" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tcMar>'
+                '<w:tcMar><w:top w:w="110" w:type="dxa"/><w:left w:w="120" w:type="dxa"/>'
+                '<w:bottom w:w="110" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tcMar>'
             )
             tc_pr = f'<w:tcPr><w:tcW w:w="{cell_width}" w:type="dxa"/>{shading}{v_align}{margins}</w:tcPr>'
             paragraph_style = "TableHeader" if row_idx == 0 else "TableBody"
@@ -733,22 +810,30 @@ def _app_xml() -> str:
 
 def cmd_build(args: argparse.Namespace) -> int:
     summary = Path(args.summary).resolve()
-    image = Path(args.image).resolve()
+    image = Path(args.image).resolve() if args.image and not args.no_image else None
     out = Path(args.out).resolve()
     if not summary.exists():
         raise SystemExit(f"Summary Markdown does not exist: {summary}")
-    if not image.exists():
+    if image is None and not args.no_image:
+        raise SystemExit("Image is required unless --no-image is set.")
+    if image is not None and not image.exists():
         raise SystemExit(f"Image does not exist: {image}")
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    max_width_inches = float(args.max_image_width_inches)
-    width_emu, height_emu, image_kind = _image_fit_emus(image, max_width_inches)
-    image_ext = "jpeg" if image_kind == "jpeg" else "png"
-    image_name = f"summary_image.{image_ext}"
-    body_blocks: List[str] = [
-        _image_paragraph(width_emu, height_emu, "rIdImage1", 1, "Paper Summary Image"),
-        _page_break(),
-    ]
+    image_kind = ""
+    image_name = ""
+    body_blocks: List[str] = []
+    if image is not None:
+        max_width_inches = float(args.max_image_width_inches)
+        width_emu, height_emu, image_kind = _image_fit_emus(image, max_width_inches)
+        image_ext = "jpeg" if image_kind == "jpeg" else "png"
+        image_name = f"summary_image.{image_ext}"
+        body_blocks.extend(
+            [
+                _image_paragraph(width_emu, height_emu, "rIdImage1", 1, "Paper Summary Image"),
+                _page_break(),
+            ]
+        )
     markdown = summary.read_text(encoding="utf-8")
     if args.title:
         body_blocks.append(_p(args.title, "Heading1", "center"))
@@ -758,20 +843,23 @@ def cmd_build(args: argparse.Namespace) -> int:
     if tmp_out.exists():
         tmp_out.unlink()
     with zipfile.ZipFile(tmp_out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("[Content_Types].xml", _content_types([image_kind]))
+        zf.writestr("[Content_Types].xml", _content_types([image_kind] if image_kind else []))
         zf.writestr("_rels/.rels", _rels_xml())
         zf.writestr("docProps/core.xml", _core_xml(args.title or out.stem))
         zf.writestr("docProps/app.xml", _app_xml())
         zf.writestr("word/document.xml", _document_xml(body_blocks))
         zf.writestr("word/styles.xml", _styles_xml())
-        zf.writestr("word/_rels/document.xml.rels", _document_rels_xml([("rIdImage1", image_name)]))
-        zf.write(image, f"word/media/{image_name}")
+        image_rels = [("rIdImage1", image_name)] if image_name else []
+        zf.writestr("word/_rels/document.xml.rels", _document_rels_xml(image_rels))
+        if image is not None:
+            zf.write(image, f"word/media/{image_name}")
     shutil.move(str(tmp_out), str(out))
     print(
         json.dumps(
             {
                 "out": str(out),
-                "image": str(image),
+                "image": str(image) if image is not None else None,
+                "no_image": image is None,
                 "summary": str(summary),
             },
             ensure_ascii=False,
@@ -793,9 +881,10 @@ def build_parser() -> argparse.ArgumentParser:
     extract.add_argument("--max-chars-per-file", type=int, default=0)
     extract.set_defaults(func=cmd_extract)
 
-    build = sub.add_parser("build", help="Build final .docx from Markdown and one image")
+    build = sub.add_parser("build", help="Build final .docx from Markdown and optional image")
     build.add_argument("--summary", required=True)
-    build.add_argument("--image", required=True)
+    build.add_argument("--image", default="")
+    build.add_argument("--no-image", action="store_true", help="Build a text-only DOCX without embedding a summary image")
     build.add_argument("--out", required=True)
     build.add_argument("--title", default="")
     build.add_argument("--max-image-width-inches", default="6.3")

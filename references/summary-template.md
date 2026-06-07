@@ -7,6 +7,7 @@ Use this reference when drafting the temporary `summary.md` and the GPT image pr
 Write in the user's language. For Chinese requests, use formal Chinese academic style.
 For Chinese `.docx` reports, draft Markdown that converts cleanly into a polished report: use clear `##` section headings, concise paragraphs, and Markdown tables for comparisons. Avoid overly long bullet lists unless the source itself is list-heavy.
 For the first section, "Title and source files" / "题名与来源文件", use a compact Markdown table rather than loose paragraphs.
+Use `## 1. ...` style headings for section titles. The DOCX builder can also recover short plain numbered headings, but explicit Markdown headings give the most predictable layout.
 
 Recommended sections:
 
@@ -76,6 +77,7 @@ The final Word report should read like a polished Chinese academic summary:
 - Summary image first, then written content.
 - Use a centered report title, clear heading hierarchy, readable line spacing, and first-line indentation for body paragraphs.
 - Use distinct visual treatment for titles and body content: colored section headings and darker neutral body text.
+- The builder applies direct Word XML formatting in addition to named styles, so section titles, body paragraphs, source tables, and comparison tables should remain visually distinct in Word and common previewers.
 - Format the title/source section as a two-column information table.
 - Convert comparison-heavy content into Markdown tables so the builder can create styled tables.
 - Prefer short paragraphs over dense blocks of text.

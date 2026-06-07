@@ -7,10 +7,12 @@ description: Summarize research papers supplied as project-local .docx files, or
 
 ## Overview
 
-Use this skill to turn one or more project-local `.docx` or `.pdf` research papers into exactly two final deliverables:
+Use this skill to turn one or more project-local `.docx` or `.pdf` research papers into exactly two final deliverables by default:
 
 - one detailed GPT-generated paper summary image
 - one polished `.docx` summary report with the image first and the written synthesis after it
+
+If the user explicitly asks to skip the summary image to save time or image quota, produce a text-only `.docx` report with the same structured synthesis and do not create a PNG.
 
 Keep extraction files, image prompts, draft Markdown, and other working files in a temporary directory. Do not leave intermediate files in the project unless the user explicitly asks for diagnostics.
 
@@ -54,10 +56,12 @@ Keep extraction files, image prompts, draft Markdown, and other working files in
    - Write the final report body to `<temp-work-dir>/summary.md`.
    - Use the user's language by default. If the user writes in Chinese, produce Chinese academic prose.
    - Format the "Title and source files" / "题名与来源文件" section as a compact Markdown table with fields such as source file, title, authors, year, DOI, journal, and keywords.
+   - Use real Markdown headings (`## 1. ...`) for each written section whenever possible. The builder also recognizes short plain numbered headings such as `1. 研究背景与问题`, but Markdown headings remain the most reliable input.
    - For multiple papers, synthesize across papers instead of producing only isolated abstracts.
    - Preserve important numbers, methods, endpoints, populations, models, datasets, and limitations from the source text.
 
 5. Generate the summary image with GPT image.
+   - Skip this step when the user explicitly asks not to generate a summary image.
    - Use the built-in `image_gen` tool by default.
    - If `image_gen` or an equivalent image generation capability is unavailable, pause and ask whether the user wants to provide a PNG/JPEG image or accept a non-standard fallback. Record that the normal two-file deliverable cannot be completed without an image source.
    - Use a detailed scientific infographic or graphical-abstract prompt based on the extracted paper content and `references/summary-template.md`.
@@ -71,18 +75,24 @@ Keep extraction files, image prompts, draft Markdown, and other working files in
      ```bash
      python <skill-dir>/scripts/paper_summary.py build --summary <temp-work-dir>/summary.md --image <final-summary-image> --out <final-docx> --title "<report-title>"
      ```
-   - The script inserts the paper summary image first, then a page break and the written content.
-   - The script writes a standalone Word document with improved Chinese report styling: heading colors distinct from body text, readable body spacing, first-line indentation for normal paragraphs, an information table for the source/title section, and styled comparison tables.
+   - If the user explicitly requested no summary image, run:
+     ```bash
+     python <skill-dir>/scripts/paper_summary.py build --summary <temp-work-dir>/summary.md --no-image --out <final-docx> --title "<report-title>"
+     ```
+   - In the default image workflow, the script inserts the paper summary image first, then a page break and the written content. In no-image mode, the report starts with the title and written content.
+   - The script writes a standalone Word document with improved Chinese report styling. It applies both Word style definitions and direct formatting in `document.xml`, including colored section headings, darker neutral body text, readable line spacing, first-line indentation for normal paragraphs, a compact information table for the source/title section, shaded table headers, first-column emphasis for two-column information tables, and alternating row shading for larger tables.
 
 7. Validate and clean up.
    - Confirm the target directory has only the requested two new final files from this workflow: the summary image and the `.docx`.
    - Confirm the `.docx` opens as a valid zip package and contains `word/document.xml` plus the embedded image under `word/media/`.
+   - For layout-sensitive runs, inspect `word/document.xml` or render/open the DOCX to confirm headings, body paragraphs, and tables are not plain unformatted text. At minimum, check that paragraph styles such as `Heading1`, `Heading2`, `BodyText`, `TableHeader`, and `TableBody` appear in `document.xml`.
    - Delete temporary files and folders after success.
    - If validation fails, keep diagnostics only in OS temp while fixing the issue; do not add extra project-visible deliverables.
 
 ## Output Rules
 
-- Produce exactly one final image file and one final `.docx` file.
+- Produce exactly one final image file and one final `.docx` file by default.
+- If the user explicitly asks not to generate an image, produce only the final `.docx` file and do not embed a placeholder image.
 - Put the summary image at the very beginning of the `.docx`.
 - Put all written summary content after the image.
 - Do not create persistent final Markdown, extracted text, prompt files, JSON metadata, PDFs, slide decks, or extra images unless the user explicitly changes the deliverable requirements.
