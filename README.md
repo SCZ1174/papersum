@@ -1,6 +1,6 @@
 # Papersum
 
-[中文文档 / Chinese README](README.zh-CN.md)
+[Chinese README](README.zh-CN.md)
 
 Papersum is a Codex skill for turning local research papers into a compact, reusable summary package. It reads `.docx` papers from a project directory first, falls back to `.pdf` papers when no DOCX source is available, extracts the source text, drafts a structured Simplified Chinese synthesis, generates one paper-summary image by default unless explicitly skipped, and builds a polished Chinese Word report.
 
@@ -48,7 +48,7 @@ Papersum follows a fixed workflow so the final output stays predictable.
    The bundled script `scripts/paper_summary.py` extracts paragraphs and tables. Use `--input-file` when you want to process one named paper directly, and use `--work-dir auto` to let the script create a temporary work directory with a project-local fallback for restricted environments. DOCX extraction uses only the Python standard library. PDF extraction is best-effort: the script tries optional local extractors such as `pypdf`, `PyPDF2`, or `pdftotext`, then falls back to a simple bundled text-stream parser for selectable-text PDFs.
 
 4. Create a compact digest and draft a temporary Markdown synthesis  
-   Run the `digest` command after extraction to create `paper_digest.md`, `image_prompt_facts.md`, and `summary_draft.md`. The agent should use this compact digest first, opening the full extracted text only when a needed method, result, limitation, or table detail is missing. The title/source section should be a compact Markdown table, and main sections should use real Chinese Markdown headings such as `## 1. 研究背景与问题`. Extraction files, prompt drafts, metadata, and Markdown drafts should stay in the temporary work directory.
+   Run the `digest` command after extraction to create `paper_digest.md`, `image_prompt_facts.md`, and `summary_draft.md`. The agent should use this compact digest first, opening the full extracted text only when a needed method, result, limitation, or table detail is missing. The title/source section should be a compact Markdown table, and main sections should use real Markdown headings; the generated report body remains Simplified Chinese even though this README describes the structure in English. Extraction files, prompt drafts, metadata, and Markdown drafts should stay in the temporary work directory.
 
 5. Generate one paper summary image  
    The default workflow uses an available image generation tool, such as `image_gen`, to create one information-dense research infographic or graphical abstract. Build the prompt from `image_prompt_facts.md` and the revised summary rather than from the full extracted paper. The image should use short labels and visual structure; detailed facts belong in the Word report body. Skip this step only when the user explicitly requests a text-only report.
@@ -181,19 +181,19 @@ If the user explicitly asks not to generate an image, Papersum writes only the f
 The Word report usually includes these Chinese sections:
 
 - Paper summary image.
-- 题名与来源文件, formatted as a compact table.
-- 研究背景与问题.
-- 研究目的或假设.
-- 研究设计、数据、模型或实验路线.
-- 关键方法与技术路线.
-- 主要结果.
-- 机制解释、结果解读或概念模型.
-- 创新点与贡献.
-- 局限性与偏倚风险.
-- 实践、临床或科学意义.
-- 综合结论.
+- Title and source files, formatted as a compact table.
+- Research background and problem statement.
+- Research objective or hypothesis.
+- Study design, data, model, or experimental route.
+- Key methods and technical route.
+- Main results.
+- Mechanistic interpretation, result explanation, or conceptual model.
+- Novelty and contribution.
+- Limitations and risk of bias.
+- Practical, clinical, or scientific significance.
+- Integrated conclusion.
 
-For multiple papers, the report should also synthesize 跨论文比较、一致性发现、不一致或冲突发现、证据缺口与未来研究方向.
+For multiple papers, the report should also synthesize cross-paper comparisons, consistent findings, conflicting findings, evidence gaps, and future research directions.
 
 The written body is designed for readability in Word rather than plain text export: section titles and body text use different colors, normal paragraphs use readable spacing and first-line indentation, and tables use shaded headers and row emphasis.
 
@@ -244,4 +244,5 @@ py scripts/paper_summary.py extract --input-dir <paper-dir> --work-dir auto
 ## Project Status And Limitations
 
 Papersum is intended for everyday research reading, learning, and personal workflow support. It is not yet a complete or fully polished scholarly automation system. It may not handle every paper format, every PDF type, or every agent runtime environment. Generated content should be reviewed by a human, especially for study conclusions, numerical results, statistical claims, clinical implications, and limitations.
+
 
